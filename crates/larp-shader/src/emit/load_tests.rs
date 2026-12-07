@@ -5,7 +5,8 @@
 //!   `rawBufferLoad`, as the console does, not one per dword (`lower.rs`
 //!   `raw_dwords`);
 //! - a pixel program's `v_readfirstlane_b32` gives a helper lane its own
-//!   value only inside a loop (`lower.rs` `helper_reads_own`, `in_loop`).
+//!   value only inside a loop (`lower.rs` `helper_reads_own`, `in_loop`);
+//! - both only on a host with waves of 64 (`lower.rs` `host_waves_of_64`).
 
 use super::bitcode::CallArg;
 use super::lower;
@@ -265,4 +266,20 @@ fn helper_lanes_take_their_own_value_only_inside_a_loop() {
         0,
         "compute"
     );
+}
+
+#[test]
+fn on_waves_of_32_the_translation_is_the_one_before() {
+    // (`lower.rs` `host_waves_of_64`: measured on waves of 64 only.)
+    let prev = super::lower::TEST_HOST_WAVE32.replace(Some(true));
+    let mut body = smem(0x0A, 16, 12, 0).to_vec();
+    body.push(vop1(V_MOV, 0, 16));
+    for k in 17..20u16 {
+        body.push(vop2(V_ADD_NC_U32, 0, k, 0));
+    }
+    let masks = heap_load_masks(&lower_program(HwStage::Cs, &body));
+    let outside = helper_asks(&lower_program(HwStage::Ps, &first_lane_body(false)));
+    super::lower::TEST_HOST_WAVE32.set(prev);
+    assert_eq!(masks, vec![0x1; 4], "one load per dword");
+    assert!(outside > 0, "a helper lane takes its own value outside a loop too");
 }

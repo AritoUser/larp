@@ -2520,6 +2520,21 @@ pub fn host_uses_wave32() -> bool {
     HOST_MAX_WAVE.load(std::sync::atomic::Ordering::Relaxed) == 32
 }
 
+/// Whether the host's waves are not of 32 lanes (AMD's are of 64; not yet
+/// known, as in `larp translate` without a device, counts as 64), whatever
+/// lane pairing makes of them. The constant-read changes measured only on
+/// waves of 64 (RADV) apply there alone: [`Lower::shifted`]'s skipped wrap
+/// check, [`Lower::raw_dwords`]' groups of four, [`Lower::helper_reads_own`]
+/// outside loops and `Shader::bound`. Waves of 32 (NVIDIA, Intel) keep the
+/// translation they had until those are measured there.
+pub fn host_waves_of_64() -> bool {
+    #[cfg(test)]
+    if let Some(wave32) = TEST_HOST_WAVE32.get() {
+        return !wave32;
+    }
+    HOST_MAX_WAVE.load(std::sync::atomic::Ordering::Relaxed) != 32
+}
+
 pub(super) fn reads_mask_as_data(st: &Structured, i: &Inst) -> bool {
     let is_mask = |v: Value| st.masks.contains_key(&v) || st.highs.contains_key(&v);
     let ops: Vec<&Operand> = match &i.fields {
@@ -6734,7 +6749,7 @@ impl<'a> Lower<'a> {
     /// is computed from it uniform for the host compiler (an offset of
     /// constants read through it stays a scalar load, not a load per lane).
     fn helper_reads_own(&mut self, own: V, first: V) -> V {
-        if !self.s.pixel || !self.in_loop(self.cur_ir) {
+        if !self.s.pixel || (host_waves_of_64() && !self.in_loop(self.cur_ir)) {
             return first;
         }
         let c = self.cur;
@@ -9959,8 +9974,9 @@ impl<'a> Lower<'a> {
     fn raw_dwords(&mut self, h: V, addr: V, count: u32, shift: Option<V>) -> Vec<V> {
         let c = self.cur;
         let mut out = Vec::new();
-        for first in (0..count).step_by(4) {
-            let n = (count - first).min(4);
+        let group = if host_waves_of_64() { 4 } else { 1 };
+        for first in (0..count).step_by(group as usize) {
+            let n = (count - first).min(group);
             let off = self.s.m.i32(4 * first);
             let a = self.s.m.bin(c, Bin::Add, addr, off);
             let a = match shift {
@@ -10000,6 +10016,7 @@ impl<'a> Lower<'a> {
             && k < 1 << 16
             && self.s.threads.is_none()
             && self.s.shifts.contains(&shift)
+            && host_waves_of_64()
         {
             let k = self.s.m.i32(k);
             return self.s.m.bin(c, Bin::Add, shift, k);

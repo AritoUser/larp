@@ -2477,7 +2477,7 @@ pub fn host_float_bits() -> u32 {
             }
         }).unwrap_or(0)
     });
-    resolve_host_float_bits(bits, HOST_NVIDIA.load(std::sync::atomic::Ordering::Relaxed))
+    resolve_host_float_bits(bits, host_nvidia())
 }
 
 #[cfg(test)]
@@ -2501,7 +2501,8 @@ thread_local! {
 }
 
 /// Whether the host GPU is NVIDIA's: its graphics stages add the host's zero to their
-/// user-data rows (`super::shader::USER_ZERO` says why).
+/// user-data rows (`super::shader::USER_ZERO` says why), and `LARP_HOST_FLOAT` acts only
+/// there ([`host_float_bits`]).
 pub fn set_host_nvidia(nvidia: bool) {
     HOST_NVIDIA.store(nvidia, std::sync::atomic::Ordering::Relaxed);
 }

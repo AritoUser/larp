@@ -79,6 +79,15 @@ const V_ADD_NC_U32: u32 = 0x25;
 /// and a raw SRV (dword 8, loaded to `s[12:15]`): runs `body`, then stores
 /// `v0` through the UAV. Lowered; returns its calls.
 fn lower_program(stage: HwStage, body: &[u32]) -> Vec<(String, Vec<CallArg>)> {
+    lower_program_with(stage, body, ResourceType::Srv)
+}
+
+/// [`lower_program`] with the table's second view (`s[12:15]`) of `kind`.
+fn lower_program_with(
+    stage: HwStage,
+    body: &[u32],
+    kind: ResourceType,
+) -> Vec<(String, Vec<CallArg>)> {
     let mut words = vec![s_mov_b32(5, 0x80)];
     words.extend(smem(0x02, 8, 4, 0)); // s_load_dwordx4 s[8:11], s[4:5], 0
     words.extend(smem(0x02, 12, 4, 32)); // s_load_dwordx4 s[12:15], s[4:5], 32
@@ -129,7 +138,7 @@ fn lower_program(stage: HwStage, body: &[u32]) -> Vec<(String, Vec<CallArg>)> {
                 slot: 1,
             },
         ],
-        used: vec![table(ResourceType::Uav, 0), table(ResourceType::Srv, 8)],
+        used: vec![table(ResourceType::Uav, 0), table(kind, 8)],
         io: match stage {
             HwStage::Ps => StageIo::Ps {
                 inputs: Vec::new(),
@@ -282,4 +291,62 @@ fn on_waves_of_32_the_translation_is_the_one_before() {
     super::lower::TEST_HOST_WAVE32.set(prev);
     assert_eq!(masks, vec![0x1; 4], "one load per dword");
     assert!(outside > 0, "a helper lane takes its own value outside a loop too");
+}
+
+/// What bounds the byte offset of each `rawBufferLoad` of four dwords
+/// (a table's constant view reads its rows that way,
+/// `lower.rs` `constants_row`): `Some(bound)` where a `UMin` bounds the
+/// offset itself, `None` where the offset is a sum (the bound moved onto
+/// the base, `shader.rs` `Shader::bound`). Also every `UMin` bound.
+fn row_bounds(calls: &[(String, Vec<CallArg>)]) -> (Vec<Option<i64>>, Vec<i64>) {
+    let umin = |args: &[CallArg]| match args {
+        [CallArg::Int(40), _, CallArg::Int(b)] => Some(*b),
+        _ => None,
+    };
+    let rows = calls
+        .iter()
+        .filter(|(n, a)| n.starts_with("dx.op.rawBufferLoad") && a.get(4) == Some(&CallArg::Int(15)))
+        .map(|(_, a)| match a[2] {
+            CallArg::Call(i) => Some(umin(&calls[i].1).expect("a UMin")),
+            _ => None,
+        })
+        .collect();
+    let all = calls
+        .iter()
+        .filter(|(n, _)| n.starts_with("dx.op.binary.i32"))
+        .filter_map(|(_, a)| umin(a))
+        .collect();
+    (rows, all)
+}
+
+#[test]
+fn a_constant_row_bounds_its_base_up_to_the_last_row_that_stays_in_bounds() {
+    use super::shader::CONSTANTS_REACH;
+    const MOST: i64 = 0x7fff_ffc0;
+    // `s_buffer_load_dword s16, s[12:15], offset` through a table's
+    // constant view (its bytes at `at`, a byte kept below
+    // `CONSTANTS_REACH`): its row `at + offset` is bounded on `at` while
+    // `offset` is at most `MOST - CONSTANTS_REACH` (0xffc0), so the sum
+    // stays within `MOST`; one row further, and at the largest offset an
+    // SMEM instruction holds, the sum is bounded itself. Row 0 adds
+    // nothing.
+    let reach = CONSTANTS_REACH as i64;
+    for (offset, want) in [
+        (0x0, Some(MOST)),
+        (0x10, None),
+        (0xffc0, None),
+        (0xffd0, Some(MOST)),
+        (0xf_fff0, Some(MOST)),
+    ] {
+        let mut body = smem(0x08, 16, 12, offset).to_vec();
+        body.push(vop1(V_MOV, 0, 16));
+        let calls = lower_program_with(HwStage::Cs, &body, ResourceType::Cbv);
+        let (rows, all) = row_bounds(&calls);
+        assert_eq!(rows, vec![want], "offset {offset:#x}");
+        assert_eq!(
+            all.contains(&reach),
+            want.is_none(),
+            "offset {offset:#x}: a bound at CONSTANTS_REACH in {all:#x?}"
+        );
+    }
 }

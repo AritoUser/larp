@@ -881,6 +881,72 @@ mod gpu {
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
+    /// An offset that `s_add_u32` carried out of (SCC set), then read by a
+    /// four-dword scalar buffer load (one `rawBufferLoad` of mask 0xF,
+    /// `lower.rs` `raw_dwords`) through a raw view the program picks from
+    /// the heap. The constant added is small (8) or a negative one (-4,
+    /// which carries out of every base but 0..3). The program sees the
+    /// carry, and the load reads as SM 5 says: each dword in the view its
+    /// data, each past it zero, a dword past 2^32 included. One-dword
+    /// loads (`s_buffer_load_dword` at each offset, as before the
+    /// grouping) bound each offset on its own, in 32 bits: there a dword
+    /// past 2^32 wraps onto the view's first bytes (measured on RADV),
+    /// which the test's output names. WARP reads as SM 5 does both ways.
+    #[test]
+    fn a_carried_offset_keeps_its_carry_and_reads_as_sm5_says() {
+        // A distinct byte per dword, bit 0 left for the carry.
+        let data = [0x0000_0010u32, 0x0000_2200, 0x0033_0000, 0x4400_0000];
+        // s7 = 0; s[12:15] the descriptor at byte s3 of the view heap;
+        // s20 = s0 + k (SCC: the carry); s21 = SCC ? 1 : 0; the loads at
+        // s20 into s[16:19]; v0 = s16 ^ s17 ^ s18 ^ s19 ^ s21.
+        let program = |k: u32, loads: &[[u32; 2]]| {
+            let mut body = vec![s_mov_b32(7, 0x80)];
+            body.extend(s_load_dwordx4_at(12, 6, 3));
+            body.extend([0x8000_0000 | 20 << 16 | 255 << 8, k]); // s_add_u32 s20, s0, k
+            body.push(0x8000_0000 | 0x0A << 23 | 21 << 16 | 128 << 8 | 129); // s_cselect_b32 s21, 1, 0
+            for l in loads {
+                body.extend(l);
+            }
+            body.push(vop1(0x001, 0, sgpr(16)));
+            for s in [17, 18, 19, 21] {
+                body.push(vop2(0x1D, 0, sgpr(s), 0)); // v_xor_b32
+            }
+            build_cs(&body, true)
+        };
+        // s_buffer_load_dword(x4) s[dst..], s[12:15], s20 offset:offset.
+        let load = |op: u32, dst: u32, offset: u32| [0x3D << 26 | op << 18 | dst << 6 | 12 >> 1, 20 << 25 | offset];
+        let typed = Typed { slot: 2, format: DXGI_FORMAT_R32_TYPELESS, elements: 4, stride: 4, read: Some(data) };
+        let mut wrong = Vec::new();
+        for (k, bases) in [
+            (8u32, vec![0u32, 4, 0x7fff_ffb8, 0xffff_fff0, 0xffff_fff8, 0xffff_fffc]),
+            (0xffff_fffc, vec![0, 4, 8, 12, 16]),
+        ] {
+            let grouped = program(k, &[load(0x0A, 16, 0)]);
+            let split = program(k, &[0, 1, 2, 3].map(|j| load(0x08, 16 + j, 4 * j)));
+            let cases: Vec<[u32; 4]> = bases.iter().map(|&b| [b, 0, 0, 64]).collect();
+            let mut each = Vec::new();
+            run_cases_with(&split, &cases, Some(typed), |backend, case, got| each.push((backend.to_owned(), case, got)));
+            let mut at = each.iter();
+            run_cases_with(&grouped, &cases, Some(typed), |backend, case, got| {
+                let (_, _, want) = at.next().expect("the same devices and cases");
+                let (sum, carry) = case[0].overflowing_add(k);
+                let spec = (0..4u32)
+                    .filter_map(|j| sum.checked_add(4 * j).filter(|&b| b < 16))
+                    .fold(u32::from(carry), |a, b| a ^ data[b as usize / 4]);
+                if got & 1 != u32::from(carry) || want & 1 != u32::from(carry) {
+                    wrong.push(format!("{backend}: {:#x} + {k:#x}: carry {carry}, read {got:#x} and {want:#x}", case[0]));
+                }
+                if got != spec {
+                    wrong.push(format!("{backend}: {:#x} + {k:#x}: {got:#010x}, SM 5 says {spec:#010x}", case[0]));
+                }
+                if *want != spec {
+                    eprintln!("{backend}: {:#x} + {k:#x}: one-dword loads read {want:#010x}, SM 5 says {spec:#010x}", case[0]);
+                }
+            });
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
     mod host_float_tests {
         use super::*;
 

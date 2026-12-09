@@ -1420,6 +1420,29 @@ mod bound_tests {
         base.min(last).wrapping_add(k)
     }
 
+    /// The sum `bound` makes (`umin(base, last) + k`) is computed in 32
+    /// bits: for every `k` it allows with each bound, it carries out of
+    /// no base and stays within `MOST`, so no wrap or carry reaches the
+    /// load, whatever the base.
+    #[test]
+    fn a_hoisted_sum_never_carries_and_stays_within_most() {
+        let reach = CONSTANTS_REACH as u32;
+        let mut bases: Vec<u32> = vec![0, 1, reach - 1, reach, reach + 1, 0x8000_0000];
+        bases.extend((MOST - 70)..=(MOST + 70));
+        bases.extend((u32::MAX - 70)..=u32::MAX);
+        for (last, most_k) in [(reach, MOST - reach), (MOST - 64, 63)] {
+            for k in 1..=most_k {
+                for &base in &bases {
+                    let sum = base.min(last).checked_add(k);
+                    assert!(
+                        sum.is_some_and(|s| s <= MOST),
+                        "base {base:#x} bound {last:#x} k {k:#x}: {sum:?}"
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn the_new_bound_agrees_with_the_old_but_at_the_stated_edges() {
         let reach = CONSTANTS_REACH as u32;

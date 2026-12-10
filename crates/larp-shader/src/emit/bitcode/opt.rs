@@ -51,7 +51,7 @@ use super::{
     V, for_each_operand, pred, successors,
 };
 use crate::emit::shader::{
-    CONSTANTS_REACH, ROOT_CBV_SPACE, SLOT_SHIFTS, SLOT_STRIDES, SLOT_TABLES,
+    CONSTANTS_REACH, ROOT_CBV_SPACE, SHIFT_STRUCTURE, SLOT_SHIFTS, SLOT_STRIDES, SLOT_TABLES,
 };
 
 /// Dead-code elimination.
@@ -1052,8 +1052,10 @@ impl Module {
         if depth == 0 {
             return u32::MAX;
         }
+        // A view shift is 0, 4, 8 or 12, but a slot that shows a host
+        // ray-tracing structure has `SHIFT_STRUCTURE` (0x80) there.
         if self.host_table_slot(v) == Some(SLOT_SHIFTS) {
-            return 12;
+            return SHIFT_STRUCTURE.max(12);
         }
         let V::Inst(i) = v else {
             return u32::MAX;

@@ -101,6 +101,8 @@ mod bitcode;
 /// Typed buffer accesses run on the host GPU (normalized codes, d16 data).
 #[cfg(test)]
 mod buffer_tests;
+#[cfg(test)]
+mod load_tests;
 pub(crate) mod by_hash;
 pub use by_hash::{code_key, rules_for};
 pub mod sites;
@@ -124,8 +126,8 @@ use crate::{ShaderError, io, ir, resource, structure};
 
 pub use sampler::StaticSampler;
 pub use lower::{
-    host_float_bits, host_nvidia, host_uses_wave32, ieee_mul, native_fp16_enabled, set_host_max_wave,
-    set_host_native_fp16, set_host_nvidia,
+    host_float_bits, host_nvidia, host_uses_wave32, host_waves_of_64, ieee_mul, native_fp16_enabled,
+    set_host_max_wave, set_host_native_fp16, set_host_nvidia,
 };
 pub use rect::rect_list_gs;
 pub use shader::{

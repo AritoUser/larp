@@ -162,7 +162,7 @@ mod gpu {
     }
 
     /// VOP2 `op vdst, src0, vsrc1`.
-    const fn vop2(op: u32, vdst: u8, src0: u16, vsrc1: u8) -> u32 {
+    const fn vop2_s(op: u32, vdst: u8, src0: u16, vsrc1: u8) -> u32 {
         op << 25 | (vdst as u32) << 17 | (vsrc1 as u32) << 9 | (src0 as u32 & 0x1FF)
     }
 
@@ -935,7 +935,7 @@ mod gpu {
             }
             body.push(vop1(0x001, 0, sgpr(16)));
             for s in 17..20 {
-                body.push(vop2(0x1D, 0, sgpr(s), 0)); // v_xor_b32
+                body.push(vop2_s(0x1D, 0, sgpr(s), 0)); // v_xor_b32
             }
             build_cs(&body, true)
         };
@@ -1000,7 +1000,7 @@ mod gpu {
             }
             body.push(vop1(0x001, 0, sgpr(16)));
             for s in [17, 18, 19, 21] {
-                body.push(vop2(0x1D, 0, sgpr(s), 0)); // v_xor_b32
+                body.push(vop2_s(0x1D, 0, sgpr(s), 0)); // v_xor_b32
             }
             build_cs(&body, true)
         };

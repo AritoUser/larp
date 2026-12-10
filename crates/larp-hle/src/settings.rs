@@ -317,6 +317,7 @@ fn env(s: &Setting) -> Option<(String, f64)> {
         | Target::Vignette
         | Target::FilmGrain
         | Target::LensFlares
+        | Target::DepthOfField
         | Target::WeatherFix => switch_value(&text),
         // Nits, any number of the variable's range (`larp_gpu::hdr`).
         Target::HdrPaperWhite => nits_value(&text, 80.0, 500.0),
@@ -388,6 +389,7 @@ fn ours(target: Target, value: Option<f64>) {
         Target::LensFlares => crate::screenfx::set(crate::screenfx::Effect::LensFlares, value == Some(0.0)),
         Target::Fov(view) => crate::fov::set(view, value.map(|v| v as f32)),
         Target::WeatherFix => crate::weather::set(value.map(|v| v >= 0.5)),
+        Target::DepthOfField => larp_gpu::dof::set_off(value == Some(0.0)),
         Target::Language => {
             const LANG_TAGS: [&str; 11] =
                 ["en", "de", "fr", "pl", "tr", "zh-CN", "zh-TW", "es", "pt-BR", "ru", "it"];
@@ -444,6 +446,7 @@ fn ours_status(target: Target) -> String {
         Target::WeatherFix => crate::weather::status(),
         Target::Language
         | Target::FirstPerson
+        | Target::DepthOfField
         | Target::Vignette
         | Target::FilmGrain
         | Target::LensFlares
@@ -1034,6 +1037,7 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::HdrPaperWhite
             | Target::HdrPeakNits
             | Target::Fov(_)
+            | Target::DepthOfField
             | Target::Language => None,
         }
     }
@@ -1088,6 +1092,7 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::HdrPaperWhite
             | Target::HdrPeakNits
             | Target::Fov(_)
+            | Target::DepthOfField
             | Target::Language => {}
         }
     }
@@ -1499,5 +1504,21 @@ mod tests {
         assert_eq!(scale_from_env("0.75"), Some(("0.75".to_owned(), 0.75)));
         assert_eq!(scale_from_env("0.2"), None);
         assert_eq!(scale_from_env("junk"), None);
+    }
+
+    #[test]
+    fn depth_of_field_has_no_env_and_updates_gpu_switch_live() {
+        let def = SETTINGS.iter().find(|s| s.key == "depth_of_field").unwrap();
+        assert_eq!(def.env, None);
+        assert!(env(def).is_none());
+
+        let prev = larp_gpu::dof::is_off();
+        super::ours(Target::DepthOfField, Some(0.0));
+        assert!(larp_gpu::dof::is_off());
+        super::ours(Target::DepthOfField, Some(1.0));
+        assert!(!larp_gpu::dof::is_off());
+        super::ours(Target::DepthOfField, None);
+        assert!(!larp_gpu::dof::is_off());
+        larp_gpu::dof::set_off(prev);
     }
 }

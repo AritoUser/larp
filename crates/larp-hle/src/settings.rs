@@ -443,10 +443,10 @@ fn ours_status(target: Target) -> String {
         Target::FrameGenerator => larp_gpu::dlssfg::status(),
         Target::TextureDetail => larp_gpu::cardmem::texture_drop_status(),
         Target::NvapiCvv => larp_gpu::nvapi::status(),
+        Target::DepthOfField => larp_gpu::dof::status(),
         Target::WeatherFix => crate::weather::status(),
         Target::Language
         | Target::FirstPerson
-        | Target::DepthOfField
         | Target::Vignette
         | Target::FilmGrain
         | Target::LensFlares

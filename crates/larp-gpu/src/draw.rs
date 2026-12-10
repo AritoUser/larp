@@ -7556,6 +7556,7 @@ impl State {
     ) -> bool {
         // Skip before the argument clamp can mutate the indirect buffer.
         if crate::dof::is_off() && crate::pipeline::is_dof_composite(self.pipeline as This) {
+            crate::dof::note_skipped();
             return true;
         }
         if crate::pipeline::is_skipped(self.pipeline as This) {

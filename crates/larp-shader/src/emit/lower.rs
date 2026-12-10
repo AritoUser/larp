@@ -2832,6 +2832,12 @@ pub fn host_waves_of_64() -> bool {
     if let Some(wave32) = TEST_HOST_WAVE32.get() {
         return !wave32;
     }
+    // LOCAL REVIEW SWITCH (not for upstream): `LARP_REVIEW_W64=1` takes the
+    // wave-64 translation on waves of 32 too, to measure #1396 on NVIDIA.
+    static FORCE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *FORCE.get_or_init(|| std::env::var("LARP_REVIEW_W64").is_ok_and(|v| v.trim() == "1")) {
+        return true;
+    }
     HOST_MAX_WAVE.load(std::sync::atomic::Ordering::Relaxed) != 32
 }
 
